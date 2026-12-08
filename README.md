@@ -13,6 +13,23 @@ assert result.target == "Á".encode()
 assert result.trace().from_output(ByteRange(0, 2)).origins == (ByteRange(2, 6),)
 ```
 
+## Segmented log streams
+
+A continuous log stream may instead carry back-to-back binary segments. Each segment is `code:u8 | length:u16BE | payload`, where code `1`=UTF-8, `2`=UTF-16LE, `3`=UTF-16BE and `4`=ShiftLog. `transcode_segments` is chunk-incremental: any cut of the same bytes (including cuts inside a header, length field, payload or one-byte delivery) returns an equal `SegmentResult`.
+
+```python
+from glyphferry import SegmentFramingError, SessionConfig, transcode_segments
+from glyphferry.input import pack_segment
+
+wire = pack_segment(1, "Aé".encode()) + pack_segment(4, bytes.fromhex("1b4741"))
+result = transcode_segments([wire[i:i + 7] for i in range(0, len(wire), 7)])
+assert result.target == "Aéα".encode()
+assert result.trace().from_output(ByteRange(3, 5)).origins == (ByteRange(11, 12),)
+assert result.segments[1].payload == ByteRange(9, 12)
+```
+
+Segment headers are source evidence with original stream coordinates but never enter the character stream; each payload is decoded with its own code. Every segment independently finalizes truncated characters, resets the ShiftLog plane and closes its normalization/newline units at the boundary, while all outputs still form one continuous target stream with continuous output coordinates. Source events, diagnostics and both trace directions use offsets in the original framed bytes (headers included). An unknown code or a truncated frame raises `SegmentFramingError` by default; with `continue_on_error=True` the bad segment is recorded in `result.segments` as `rejected` (with its coordinate reason and diagnostic) and contributes no target bytes while later segments are converted. `SegmentSession` offers the stateful `feed`/`finish` API and `transcode_segment_stream` adapts blocking binary handles with `StreamFailure` receipts.
+
 ## Conversion contracts
 
 - Byte coordinates are zero-based and half-open. `Session.feed` accepts arbitrary chunk sizes, including empty chunks and cuts within markers, code points, surrogate pairs, and ShiftLog selectors.
@@ -25,6 +42,7 @@ assert result.trace().from_output(ByteRange(0, 2)).origins == (ByteRange(2, 6),)
 - `ReplayableSession` can create a portable pause containing original input chunks. Recovery replays that prefix into a verifier before sending new output. It requires the frozen Unicode table and matches the already committed target prefix. A target file with bytes past the recorded prefix is rejected.
 - `write_archive` packages captured input, output and provenance. `read_archive` checks sections and partition structure, and `audit_archive` additionally compares text against whole-segment Unicode normalization and replays the trace. `verify_target_stream` compares a separate physical target.
 - Record layouts separately declare each physical input record and optional source encoding and digest. `transcode_records` treats each entry as an independent log stream. Record packages retain failed record slots and offer per-record archive reads and global provenance queries.
+- `transcode_segments` consumes the self-delimiting segment wire (`1`=UTF-8, `2`=UTF-16LE, `3`=UTF-16BE, `4`=ShiftLog; 2-byte big-endian length). Chunk cuts never change the result; headers stay out of the character stream; each segment fences incomplete characters, ShiftLog planes and normalization while sharing one continuous target. Unknown codes and truncated frames are rejected segment publications with original-stream coordinates in diagnostics and both trace directions; `continue_on_error` retains them as rejected outcomes.
 
 ## Run from a source checkout
 
