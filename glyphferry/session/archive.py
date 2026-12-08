@@ -36,6 +36,32 @@ class Archive:
     def index(self) -> SpanIndex:
         return self.result.trace()
 
+    def correction_delta(
+        self,
+        start: int,
+        end: int,
+        replacement: bytes,
+        *,
+        reason: str = "",
+    ):
+        """Build a source interval correction delta bound to this archive."""
+        from glyphferry.session.correction import build_correction
+
+        return build_correction(self, start, end, replacement, reason=reason)
+
+    def correct(
+        self,
+        start: int,
+        end: int,
+        replacement: bytes,
+        *,
+        reason: str = "",
+    ) -> "Archive":
+        """Build and install a source correction, returning the corrected archive."""
+        from glyphferry.session.correction import correct_archive
+
+        return correct_archive(self, start, end, replacement, reason=reason)
+
 
 def _bytes(data: bytes | None, label: str) -> bytes:
     if not isinstance(data, bytes):
