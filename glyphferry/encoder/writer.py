@@ -44,6 +44,26 @@ class TargetEncoder:
         self._opened = False
         self._closed = False
 
+    @classmethod
+    def restore(cls, profile: OutputProfile, state: TargetState) -> "TargetEncoder":
+        if not isinstance(state, TargetState):
+            raise TypeError("expected a TargetState")
+        if type(state.position) is not int or state.position < 0:
+            raise ValueError("encoder position must be a nonnegative integer")
+        if not isinstance(state.plane, ShiftPlane):
+            raise TypeError("encoder plane must be a ShiftPlane")
+        if type(state.opened) is not bool or type(state.closed) is not bool:
+            raise TypeError("encoder flags must be bool")
+        if state.closed:
+            raise ValueError("cannot restore a closed encoder")
+        if profile.encoding is not Encoding.SHIFTLOG and state.plane is not ShiftPlane.ASCII:
+            raise ValueError("a non-shiftlog target cannot hold a shift plane")
+        encoder = cls(profile)
+        encoder._position = state.position
+        encoder._plane = state.plane
+        encoder._opened = state.opened
+        return encoder
+
     @property
     def state(self) -> TargetState:
         return TargetState(self._position, self._plane, self._opened, self._closed)

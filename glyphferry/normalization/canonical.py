@@ -55,6 +55,24 @@ class NormalizationStats:
     high_water: int
 
 
+@dataclass(frozen=True, slots=True)
+class NormalizerState:
+    """An unclosed normalization unit with its absolute source origins."""
+
+    atoms: tuple[Scalar, ...]
+    stats: NormalizationStats
+
+    def __post_init__(self) -> None:
+        if type(self.atoms) is not tuple or any(
+            not isinstance(atom, Scalar) for atom in self.atoms
+        ):
+            raise TypeError("normalizer state atoms must be Scalars")
+        if not isinstance(self.stats, NormalizationStats):
+            raise TypeError("normalizer state requires NormalizationStats")
+        if self.stats.high_water < len(self.atoms):
+            raise ValueError("normalization high water is below the pending unit")
+
+
 @lru_cache(maxsize=4096)
 def _decompose(compatibility: bool, char: str) -> str:
     return normalize("NFKD" if compatibility else "NFD", char)
@@ -109,6 +127,25 @@ class Normalizer:
         self._emitted = 0
         self._flushes = 0
         self._peak = 0
+
+    @classmethod
+    def restore(cls, profile: NormalizationProfile, state: NormalizerState) -> "Normalizer":
+        if not isinstance(state, NormalizerState):
+            raise TypeError("expected a NormalizerState")
+        limit = profile.unit_limit
+        if limit is not None and len(state.atoms) > limit:
+            raise ValueError(f"normalization unit exceeds {limit} atoms")
+        normalizer = cls(profile)
+        normalizer._atoms = list(state.atoms)
+        normalizer._received = state.stats.received
+        normalizer._decomposed = state.stats.decomposed
+        normalizer._emitted = state.stats.emitted
+        normalizer._flushes = state.stats.flushes
+        normalizer._peak = state.stats.high_water
+        return normalizer
+
+    def snapshot(self) -> NormalizerState:
+        return NormalizerState(tuple(self._atoms), self.stats)
 
     @property
     def pending_count(self) -> int:

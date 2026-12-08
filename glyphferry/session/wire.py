@@ -12,7 +12,7 @@ from glyphferry.normalization.canonical import NormalizationStats
 from glyphferry.normalization.newlines import NewlineStats
 from glyphferry.session.ledger import Counters
 from glyphferry.spans.model import (
-    ByteRange, Diagnostic, OutputEvent, OutputKind, SourceEvent, SourceKind,
+    ByteRange, Diagnostic, OutputEvent, OutputKind, Scalar, SourceEvent, SourceKind,
 )
 
 
@@ -103,6 +103,18 @@ def read_extent(value: Any) -> ByteRange:
 
 def read_origins(value: Any) -> tuple[ByteRange, ...]:
     return tuple(read_extent(item) for item in sequence(value))
+
+
+def pack_scalar(scalar: Scalar) -> dict[str, Any]:
+    return {
+        "char": scalar.char,
+        "origins": [pack_extent(span) for span in scalar.origins],
+    }
+
+
+def read_scalar(value: Any) -> Scalar:
+    body = object_fields(value, ("char", "origins"))
+    return Scalar(text(body["char"]), read_origins(body["origins"]))
 
 
 def pack_source(event: SourceEvent) -> dict[str, Any]:

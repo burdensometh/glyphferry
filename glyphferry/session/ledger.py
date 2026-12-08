@@ -50,12 +50,12 @@ class Result:
 
 
 class RunLedger:
-    def __init__(self, keep_bytes: bool, keep_events: bool) -> None:
+    def __init__(self, keep_bytes: bool, keep_events: bool, hasher=None) -> None:
         self.source_events: list[SourceEvent] | None = [] if keep_events else None
         self.output_events: list[OutputEvent] | None = [] if keep_events else None
         self.diagnostics: list[Diagnostic] | None = [] if keep_events else None
         self.target: bytearray | None = bytearray() if keep_bytes else None
-        self.target_hash = sha256()
+        self.target_hash = sha256() if hasher is None else hasher
         self.source_count = 0
         self.target_count = 0
         self.diagnostic_count = 0

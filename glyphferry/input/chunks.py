@@ -67,10 +67,19 @@ def read_chunks(
 class SourceCapture:
     """Contiguous source ledger and streaming fingerprint."""
 
-    def __init__(self, keep_bytes: bool) -> None:
+    def __init__(self, keep_bytes: bool, hasher=None) -> None:
         self._stored: bytearray | None = bytearray() if keep_bytes else None
-        self._hash = sha256()
+        self._hash = sha256() if hasher is None else hasher
         self._size = 0
+
+    @classmethod
+    def resumed(cls, size: int, hasher) -> "SourceCapture":
+        """A byte-free capture continued from a portable hash state."""
+        if type(size) is not int or size < 0:
+            raise ValueError("capture size must be a nonnegative integer")
+        capture = cls(False, hasher)
+        capture._size = size
+        return capture
 
     @property
     def size(self) -> int:
@@ -79,6 +88,11 @@ class SourceCapture:
     @property
     def digest(self) -> str:
         return self._hash.hexdigest()
+
+    @property
+    def hasher(self):
+        """The live digest object, so a session can export a portable state."""
+        return self._hash
 
     def append(self, chunk: InputChunk) -> None:
         if chunk.extent.start != self._size:

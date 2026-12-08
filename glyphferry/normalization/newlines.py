@@ -19,6 +19,23 @@ class NewlineStats:
     lone_lf: int
 
 
+@dataclass(frozen=True, slots=True)
+class NewlineState:
+    """The only carried state is one carriage return and the counters."""
+
+    pending: Scalar | None
+    stats: NewlineStats
+
+    def __post_init__(self) -> None:
+        if self.pending is not None:
+            if not isinstance(self.pending, Scalar):
+                raise TypeError("newline state pending must be a Scalar")
+            if self.pending.char != "\r":
+                raise ValueError("newline state can only hold a carriage return")
+        if not isinstance(self.stats, NewlineStats):
+            raise TypeError("newline state requires NewlineStats")
+
+
 class NewlineFilter:
     """Recognize CRLF across source chunks and keep its complete origin."""
 
@@ -31,6 +48,20 @@ class NewlineFilter:
         self._cr = 0
         self._lf = 0
         self._closed = False
+
+    @classmethod
+    def restore(cls, mode: NewlineMode, state: NewlineState) -> "NewlineFilter":
+        if not isinstance(state, NewlineState):
+            raise TypeError("expected a NewlineState")
+        filt = cls(mode)
+        filt._pending = state.pending
+        filt._pairs = state.stats.crlf
+        filt._cr = state.stats.lone_cr
+        filt._lf = state.stats.lone_lf
+        return filt
+
+    def snapshot(self) -> NewlineState:
+        return NewlineState(self._pending, self.stats)
 
     @property
     def stats(self) -> NewlineStats:

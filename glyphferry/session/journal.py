@@ -154,14 +154,20 @@ def write_pause(
 
 
 def read_pause(stream: BinaryIO, *, limits: ArchiveLimits = ArchiveLimits()) -> Pause:
-    sections = read_container(stream, limits)
-    if sections.target:
-        raise WireError("pause container cannot carry a target payload")
+    return pause_from_sections(read_container(stream, limits))
+
+
+def pause_from_sections(sections: ArchiveSections) -> Pause:
     keys = ("kind", "version", "unicode", "config", "input_classified",
             "target_committed", "target_digest")
     try:
-        body = object_fields(decode_json(sections.metadata), keys)
-        if body["kind"] != "replay" or count(body["version"]) != 1:
+        header = decode_json(sections.metadata)
+        if type(header) is not dict or header.get("kind") != "replay":
+            raise WireError("unsupported pause kind or version")
+        if sections.target:
+            raise WireError("pause container cannot carry a target payload")
+        body = object_fields(header, keys)
+        if count(body["version"]) != 1:
             raise WireError("unsupported pause kind or version")
         return Pause(
             SessionConfig.from_dict(body["config"]),
