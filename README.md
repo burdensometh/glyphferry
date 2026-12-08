@@ -26,6 +26,28 @@ assert result.trace().from_output(ByteRange(0, 2)).origins == (ByteRange(2, 6),)
 - `write_archive` packages captured input, output and provenance. `read_archive` checks sections and partition structure, and `audit_archive` additionally compares text against whole-segment Unicode normalization and replays the trace. `verify_target_stream` compares a separate physical target.
 - Record layouts separately declare each physical input record and optional source encoding and digest. `transcode_records` treats each entry as an independent log stream. Record packages retain failed record slots and offer per-record archive reads and global provenance queries.
 
+## Reversible ShiftLog ingestion
+
+`glyphferry.ingest` turns arbitrary UTF-8 bytes into readable ShiftLog while keeping the delivery reversible. Normalization is disabled and the initial U+FEFF is an ordinary character, so representable scalars pass through untouched. Bad UTF-8 runs and scalars ShiftLog cannot encode become four-byte recovery tokens (`ESC R` followed by two uppercase hex digits, one token per source byte); a separate manifest records their original byte intervals. The manifest stores locations only, never a copy of the input.
+
+```python
+from glyphferry.ingest import ingest, restore_bytes, restore_stream, write_manifest
+
+result = ingest(chunks)                 # chunks may split any marker or sequence
+original = restore_bytes(result.target, result.manifest)
+assert original == b"".join(chunks)
+
+# Streaming recovery tolerates arbitrary block sizes, including 1-byte blocks.
+with open("sidecar.gfr", "wb") as sidecar:
+    write_manifest(sidecar, result.manifest)
+digest = restore_stream(target_handle, output_handle, result.manifest)
+```
+
+- Ordinary text that happens to look like an escape or a recovery token stays faithful: tokens are honored only at offsets the manifest records.
+- Truncated or corrupted deliveries raise `RecoveryError`/`ManifestError`; target and restored-input SHA-256 digests are verified on every recovery.
+- `manifest.recovered_ranges()` and `manifest.source_ranges_for_output(span)` answer which original byte intervals back any piece of recovery information, in both coordinate systems.
+- `verify_delivery(target, manifest)` audits the token/manifest correspondence without reconstructing the input.
+
 ## Run from a source checkout
 
 CPython 3.11 or 3.12 and the standard library are sufficient. Run from the repository root with bytecode output disabled if the checkout is frozen.
